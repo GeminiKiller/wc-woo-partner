@@ -1,0 +1,21 @@
+.wcpp-tabs{display:flex;flex-wrap:wrap;gap:.25rem;border-bottom:1px solid rgba(0,0,0,.1);margin-bottom:1.5rem}
+.wcpp-tabs a{padding:.5rem .9rem;text-decoration:none;border-bottom:2px solid transparent;margin-bottom:-1px}
+.wcpp-tabs a.is-active{border-bottom-color:currentColor;font-weight:600}
+.wcpp-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:.75rem;margin:0 0 1.5rem}
+.wcpp-tile{border:1px solid rgba(0,0,0,.1);border-radius:6px;padding:.75rem 1rem}
+.wcpp-tile>span{display:block;font-size:.85em;opacity:.75}
+.wcpp-tile>strong{display:block;font-size:1.35em;margin-top:.25rem}
+.wcpp-copy-row{margin:0 0 1rem}
+.wcpp-copy-row label{display:block;font-weight:600;margin-bottom:.25rem}
+.wcpp-copy{display:flex;gap:.5rem}
+.wcpp-copy input{flex:1;min-width:0}
+.wcpp-meta{font-size:.9em;opacity:.8}
+.wcpp-empty{padding:1rem;border:1px dashed rgba(0,0,0,.15);border-radius:6px}
+.wcpp-h-with-filter{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.5rem}
+.wcpp-range a{font-size:.8em;font-weight:400;padding:.15rem .45rem;border-radius:4px;text-decoration:none}
+.wcpp-range a.is-active{background:rgba(0,0,0,.08);font-weight:600}
+.wcpp-status{display:inline-block;padding:.1rem .5rem;border-radius:999px;font-size:.85em;background:rgba(0,0,0,.06)}
+.wcpp-status--approved{background:#e6f4ea;color:#1e6b34}
+.wcpp-status--paid{background:#e3eefc;color:#1a4f9c}
+.wcpp-status--rejected{background:#fde8e8;color:#9b1c1c}
+.wcpp-status--pending{background:#fff4e0;color:#8a5300}

@@ -1,0 +1,10 @@
+.git
+.gitignore
+.distignore
+dist
+bin
+tests
+node_modules
+vendor
+*.md
+!README.md
