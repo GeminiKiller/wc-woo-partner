@@ -28,3 +28,9 @@
 .wcpp-dl dt{font-weight:600;margin-top:6px}
 .wcpp-dl dd{margin:0}
 #wcpp-order .wcpp-order-row{border-top:1px solid #f0f0f1;padding-top:6px}
+.wcpp-steps{margin-left:1.4em}
+.wcpp-pay-table td{vertical-align:middle}
+.wcpp-copyable code{background:transparent;padding:0;font-size:13px}
+.wcpp-copy{font-size:12px}
+.wcpp-pay-form{display:flex;gap:6px;align-items:center}
+.wcpp-pay-form input[type=text]{width:130px}

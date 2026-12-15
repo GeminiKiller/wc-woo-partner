@@ -23,10 +23,13 @@ Built for a single Malaysian store: MYR payouts, Malaysian banks, PDPA consent, 
   - A cancelled order rejects its commissions.
   - A refund reduces them proportionally.
   - A refund after payout creates a negative adjustment that comes off the next payout.
-- **Payouts**
-  - Approved balances above RM 50.
-  - Exported as a generic bank CSV that you fill into a CIMB (or other bank) bulk transfer.
-  - Then you mark them as paid, and the partner is emailed.
+- **Payouts (manual bank transfer)**
+  - The Payouts tab lists every active partner with an approved balance of RM 50 or more and bank details on file. Each row has copy buttons for account number, name, amount and a recipient reference (`COMMyymm CODE`).
+  - Make the DuitNow/IBG transfer in CIMB, paste the bank's transaction reference into the row and click **Mark paid**. The balance is cleared, the partner is emailed, and the payout is logged with the reference and the admin who recorded it.
+  - If the balance changed since the page loaded, the payout is not recorded, so you can't record a different amount from the one you transferred.
+  - Partners who aren't payable yet are listed with the reason.
+  - CSV exports: the current to-pay list, and yearly totals per partner with IC/TIN (a starting point for CP58).
+  - **CIMB bulk upload:** CIMB doesn't publish the BizChannel bulk file layout. It comes from the BizConverter Excel template or the sample file inside BizChannel. When you move to bulk payments, get that template and the CSV export can be mapped to it.
 - **Partner area** (My Account → Partner Program, or the `[wcpp_dashboard]` shortcode). Tabs:
   - dashboard with stats
   - links and invite (including email invites)

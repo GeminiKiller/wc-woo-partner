@@ -149,6 +149,24 @@ async function fillCheckout( page, email ) {
 			payouts: '/wp-admin/admin.php?page=wcpp&tab=payouts',
 			settings: '/wp-admin/admin.php?page=wc-settings&tab=wcpp',
 		};
+		// Manual payout: make bob's balance payable, record it with a bank reference.
+		wp( 'eval', "$s=get_option('wcpp_settings'); $s['payout_min']='1'; update_option('wcpp_settings',$s);" );
+		sql( "UPDATE wp_wcpp_commissions c JOIN wp_wcpp_partners p ON p.id=c.partner_id SET c.status='approved' WHERE p.code='bob' AND c.status='pending'" );
+		const before = sql( "SELECT ROUND(SUM(amount),2) FROM wp_wcpp_commissions c JOIN wp_wcpp_partners p ON p.id=c.partner_id WHERE p.code='bob' AND c.status='approved' AND c.payout_id IS NULL" );
+		await page.goto( `${ BASE }/wp-admin/admin.php?page=wcpp&tab=payouts` );
+		const bobId = sql( "SELECT id FROM wp_wcpp_partners WHERE code='bob'" );
+		const form = page.locator( `#wcpp-pay-${ bobId }` );
+		check( ( await form.count() ) === 1, `Bob is listed as ready to pay (RM ${ before })` );
+		await page.screenshot( { path: `${ SHOTS }/admin-payouts-ready.png`, fullPage: true } );
+		page.once( 'dialog', ( d ) => d.accept() );
+		await form.locator( 'input[name="bank_reference"]' ).fill( 'CIMB-TEST-778899' );
+		await Promise.all( [ page.waitForNavigation(), form.locator( 'button' ).click() ] );
+		const payout = sql( "SELECT CONCAT(ROUND(amount,2),'|',reference,'|',IFNULL(recorded_by,'')) FROM wp_wcpp_payouts WHERE partner_id=" + bobId + " ORDER BY id DESC LIMIT 1" );
+		check( payout === `${ before }|CIMB-TEST-778899|1`, `Payout recorded with bank reference and admin user (${ payout })` );
+		const left = sql( "SELECT COUNT(*) FROM wp_wcpp_commissions c JOIN wp_wcpp_partners p ON p.id=c.partner_id WHERE p.code='bob' AND c.status='approved' AND c.payout_id IS NULL" );
+		check( left === '0', 'Bob\'s approved commissions are now marked paid' );
+		check( ( await page.locator( '.notice-success' ).count() ) > 0, 'Success notice shown' );
+
 		const alice = sql( "SELECT id FROM wp_wcpp_partners WHERE code='alice'" );
 		screens[ 'partner-edit' ] = `/wp-admin/admin.php?page=wcpp&tab=partners&action=edit&id=${ alice }`;
 		let clean = true;

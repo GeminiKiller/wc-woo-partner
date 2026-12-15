@@ -23,7 +23,7 @@ final class Actions {
 
 	public function register(): void {
 		add_action( 'admin_init', array( $this, 'bulk' ) );
-		foreach ( array( 'partner_status', 'partner_save', 'partner_create', 'commission_manual', 'approve_due', 'commissions_csv', 'payout_csv', 'payout_mark_paid' ) as $a ) {
+		foreach ( array( 'partner_status', 'partner_save', 'partner_create', 'commission_manual', 'approve_due', 'commissions_csv', 'payout_csv', 'payout_mark_one', 'payout_year_csv' ) as $a ) {
 			add_action( 'admin_post_wcpp_' . $a, array( $this, $a ) );
 		}
 	}
@@ -238,14 +238,14 @@ final class Actions {
 		$this->csv( 'commissions-' . current_time( 'Ymd-His' ) . '.csv', $out );
 	}
 
-	/** Generic bulk-transfer CSV (works as a template for CIMB BizChannel / other banks' bulk upload). */
+	/** CSV of everyone currently ready to be paid (manual transfer list / bulk template source). */
 	public function payout_csv(): void {
-		$this->guard( 'wcpp_payouts' );
-		$ids       = array_map( 'absint', (array) ( $_POST['partner_ids'] ?? array() ) );
-		$reference = $this->reference();
-		$balances  = $this->selected_balances( $ids );
-		$out       = array( array( 'Beneficiary Name', 'Bank', 'Bank Code', 'Account Number', 'Amount (MYR)', 'Payment Reference', 'Beneficiary Email', 'ID Number', 'Partner Code' ) );
-		foreach ( $balances as $b ) {
+		if ( ! current_user_can( Menu::CAP ) ) {
+			wp_die( '', 403 );
+		}
+		check_admin_referer( 'wcpp_payout_csv' );
+		$out = array( array( 'Beneficiary Name', 'Bank', 'Bank Code', 'Account Number', 'Amount (MYR)', 'Recipient Reference', 'Beneficiary Email', 'ID Number', 'Partner Code' ) );
+		foreach ( $this->ready_balances() as $b ) {
 			$bank  = $b['partner']->payout();
 			$out[] = array(
 				$bank['acct_name'] ?? $b['partner']->display_name(),
@@ -253,7 +253,7 @@ final class Actions {
 				$bank['bank'] ?? '',
 				$bank['acct_no'] ?? '',
 				number_format( $b['total'], 2, '.', '' ),
-				$reference,
+				Menu::suggested_reference( $b['partner']->code ),
 				$b['partner']->email(),
 				$bank['ic'] ?? '',
 				$b['partner']->code,
@@ -262,60 +262,85 @@ final class Actions {
 		$this->csv( 'partner-payouts-' . current_time( 'Ymd' ) . '.csv', $out );
 	}
 
-	public function payout_mark_paid(): void {
-		$this->guard( 'wcpp_payouts' );
-		$ids       = array_map( 'absint', (array) ( $_POST['partner_ids'] ?? array() ) );
-		$reference = $this->reference();
-		$batch     = 'B' . current_time( 'YmdHis' );
-		$payouts   = new PayoutRepository();
-		$comms     = new CommissionRepository();
-		$n         = 0;
-		foreach ( $this->selected_balances( $ids ) as $b ) {
-			$payout_id = $payouts->insert(
-				array(
-					'partner_id' => $b['partner']->id,
-					'amount'     => $b['total'],
-					'currency'   => get_woocommerce_currency(),
-					'method'     => 'bank',
-					'reference'  => $reference,
-					'status'     => 'paid',
-					'batch_id'   => $batch,
-					'paid_at'    => Time::now(),
-				)
-			);
-			$comms->mark_paid_for_partner( $b['partner']->id, $payout_id );
-			AuditLog::record( 'partner', $b['partner']->id, 'payout', null, array( 'payout_id' => $payout_id, 'amount' => $b['total'], 'batch' => $batch ) );
-			Mailer::send( 'payout_sent', $b['partner'], $b['total'], $reference );
-			++$n;
+	/** Records one manual transfer: clears the partner's approved balance. */
+	public function payout_mark_one(): void {
+		$partner_id = absint( $_POST['partner_id'] ?? 0 );
+		$this->guard( 'wcpp_payout_mark_one_' . $partner_id );
+		$partner  = ( new PartnerRepository() )->find( $partner_id );
+		$bank_ref = substr( sanitize_text_field( wp_unslash( $_POST['bank_reference'] ?? '' ) ), 0, 64 );
+		$expected = round( (float) ( $_POST['expected'] ?? 0 ), 2 );
+		if ( ! $partner || '' === $bank_ref ) {
+			$this->back( __( 'Enter the bank transaction reference.', 'wc-partner-program' ), true );
 		}
-		/* translators: %d: count */
-		$this->back( sprintf( _n( '%d payout recorded.', '%d payouts recorded.', $n, 'wc-partner-program' ), $n ) );
+		$current = 0.0;
+		foreach ( ( new CommissionRepository() )->approved_balances() as $b ) {
+			if ( (int) $b->partner_id === $partner->id ) {
+				$current = round( (float) $b->total, 2 );
+			}
+		}
+		if ( abs( $current - $expected ) > 0.004 ) {
+			/* translators: 1: expected amount, 2: current balance */
+			$this->back( sprintf( __( 'Not recorded: the balance changed from RM %1$s to RM %2$s since the page loaded. Check the amount and try again.', 'wc-partner-program' ), number_format( $expected, 2 ), number_format( $current, 2 ) ), true );
+		}
+		if ( $current <= 0 ) {
+			$this->back( __( 'Nothing to pay for this partner.', 'wc-partner-program' ), true );
+		}
+		$payout_id = ( new PayoutRepository() )->insert(
+			array(
+				'partner_id'  => $partner->id,
+				'amount'      => $current,
+				'currency'    => get_woocommerce_currency(),
+				'method'      => 'bank',
+				'reference'   => $bank_ref,
+				'status'      => 'paid',
+				'recorded_by' => get_current_user_id(),
+				'paid_at'     => Time::now(),
+			)
+		);
+		( new CommissionRepository() )->mark_paid_for_partner( $partner->id, $payout_id );
+		AuditLog::record( 'partner', $partner->id, 'payout', null, array( 'payout_id' => $payout_id, 'amount' => $current, 'reference' => $bank_ref ) );
+		Mailer::send( 'payout_sent', $partner, $current, $bank_ref );
+		/* translators: 1: amount, 2: name */
+		$this->back( sprintf( __( 'Recorded RM %1$s paid to %2$s.', 'wc-partner-program' ), number_format( $current, 2 ), $partner->display_name() ) );
+	}
+
+	/** Per-partner totals paid in a calendar year, with IC/TIN, as a starting point for CP58. */
+	public function payout_year_csv(): void {
+		if ( ! current_user_can( Menu::CAP ) ) {
+			wp_die( '', 403 );
+		}
+		check_admin_referer( 'wcpp_payout_year_csv' );
+		global $wpdb;
+		$year = max( 2000, min( 2100, absint( $_GET['year'] ?? current_time( 'Y' ) ) ) );
+		$t    = \WCPP\Install\Schema::table( 'payouts' );
+		$from = get_gmt_from_date( "$year-01-01 00:00:00" );
+		$to   = get_gmt_from_date( "$year-12-31 23:59:59" );
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT partner_id, SUM(amount) AS total, COUNT(*) AS n FROM $t WHERE status = 'paid' AND paid_at BETWEEN %s AND %s GROUP BY partner_id ORDER BY total DESC", $from, $to ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$repo = new PartnerRepository();
+		$out  = array( array( 'Year', 'Partner Name', 'Account Holder Name', 'IC / Passport', 'Income Tax No (TIN)', 'Email', 'Partner Code', 'Payouts', 'Total Paid (MYR)' ) );
+		foreach ( $rows as $r ) {
+			$p     = $repo->find( (int) $r->partner_id );
+			$bank  = $p ? $p->payout() : array();
+			$out[] = array( $year, $p ? $p->display_name() : '#' . $r->partner_id, $bank['acct_name'] ?? '', $bank['ic'] ?? '', $bank['tin'] ?? '', $p ? $p->email() : '', $p ? $p->code : '', (int) $r->n, number_format( (float) $r->total, 2, '.', '' ) );
+		}
+		$this->csv( "partner-commission-totals-$year.csv", $out );
 	}
 
 	// phpcs:enable
 
-	private function reference(): string {
-		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified by caller.
-		$ref = isset( $_POST['reference'] ) ? sanitize_text_field( wp_unslash( $_POST['reference'] ) ) : '';
-		return substr( preg_replace( '/[^A-Za-z0-9 \-]/', '', $ref ), 0, 20 ) ?: 'COMM' . current_time( 'Ym' );
-	}
-
-	/** @return array<int, array{partner: Partner, total: float}> */
-	private function selected_balances( array $ids ): array {
-		if ( ! $ids ) {
-			$this->back( __( 'Select at least one partner.', 'wc-partner-program' ), true );
-		}
+	/** @return array<int, array{partner: \WCPP\Domain\Partner, total: float}> active partners at/above the minimum with bank details */
+	private function ready_balances(): array {
 		$repo = new PartnerRepository();
+		$min  = Settings::float( 'payout_min' );
 		$out  = array();
 		foreach ( ( new CommissionRepository() )->approved_balances() as $b ) {
-			if ( in_array( (int) $b->partner_id, $ids, true ) && (float) $b->total > 0 ) {
-				$p = $repo->find( (int) $b->partner_id );
-				if ( $p ) {
-					$out[] = array(
-						'partner' => $p,
-						'total'   => round( (float) $b->total, 2 ),
-					);
-				}
+			$p     = $repo->find( (int) $b->partner_id );
+			$total = round( (float) $b->total, 2 );
+			if ( $p && $p->is_active() && $total >= $min && $total > 0 && ! empty( $p->payout()['acct_no'] ) ) {
+				$out[] = array(
+					'partner' => $p,
+					'total'   => $total,
+				);
 			}
 		}
 		return $out;

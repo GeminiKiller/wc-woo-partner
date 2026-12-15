@@ -127,6 +127,7 @@ final class Schema {
   reference varchar(64) NULL,
   status varchar(20) NOT NULL DEFAULT 'paid',
   batch_id varchar(32) NULL,
+  recorded_by bigint(20) unsigned NULL,
   created_at datetime NOT NULL,
   paid_at datetime NULL,
   PRIMARY KEY  (id),

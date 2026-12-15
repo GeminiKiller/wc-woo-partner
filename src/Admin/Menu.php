@@ -46,6 +46,7 @@ final class Menu {
 			return;
 		}
 		wp_enqueue_style( 'wcpp-admin', WCPP_URL . 'assets/css/admin.css', array(), WCPP_VERSION );
+		wp_enqueue_script( 'wcpp-admin', WCPP_URL . 'assets/js/admin.js', array(), WCPP_VERSION, true );
 		wp_enqueue_script( 'wc-enhanced-select' );
 		wp_enqueue_style( 'woocommerce_admin_styles' );
 	}
@@ -536,77 +537,143 @@ final class Menu {
 		$repo     = new PartnerRepository();
 		$min      = Settings::float( 'payout_min' );
 		$history  = ( new PayoutRepository() )->recent( 50 );
+		$ready    = array();
+		$waiting  = array();
+		foreach ( $balances as $b ) {
+			$p = $repo->find( (int) $b->partner_id );
+			if ( ! $p ) {
+				continue;
+			}
+			$bank   = $p->payout();
+			$total  = round( (float) $b->total, 2 );
+			$reason = '';
+			if ( ! $p->is_active() ) {
+				$reason = __( 'Partner is not active', 'wc-partner-program' );
+			} elseif ( $total <= 0 ) {
+				$reason = __( 'Owes back a refunded commission; it comes off their next commissions', 'wc-partner-program' );
+			} elseif ( $total < $min ) {
+				/* translators: %s: minimum payout */
+				$reason = sprintf( __( 'Below the %s minimum', 'wc-partner-program' ), wp_strip_all_tags( wc_price( $min ) ) );
+			} elseif ( empty( $bank['acct_no'] ) ) {
+				$reason = __( 'No bank details yet', 'wc-partner-program' );
+			}
+			$row = array(
+				'partner' => $p,
+				'bank'    => $bank,
+				'total'   => $total,
+				'n'       => (int) $b->n,
+				'reason'  => $reason,
+			);
+			if ( $reason ) {
+				$waiting[] = $row;
+			} else {
+				$ready[] = $row;
+			}
+		}
+		$csv_url = wp_nonce_url( admin_url( 'admin-post.php?action=wcpp_payout_csv' ), 'wcpp_payout_csv' );
 		?>
 		<div class="wcpp-card">
-			<h2><?php esc_html_e( 'Approved balances', 'wc-partner-program' ); ?></h2>
-			<p>
-			<?php
-			printf(
-				/* translators: %s: minimum payout */
-				esc_html__( 'Partners with an approved balance of at least %s and bank details on file are ticked. Export the CSV for your bank\'s bulk payment upload, make the transfers, then mark them as paid.', 'wc-partner-program' ),
-				wp_kses_post( wc_price( $min ) )
-			);
-			?>
-			</p>
-			<?php if ( ! $balances ) : ?>
-				<p><?php esc_html_e( 'Nothing to pay right now.', 'wc-partner-program' ); ?></p>
+			<h2><?php esc_html_e( 'Ready to pay', 'wc-partner-program' ); ?></h2>
+			<ol class="wcpp-steps">
+				<li><?php esc_html_e( 'In CIMB (or your bank app), make a DuitNow / IBG transfer to each partner below. Use the copy buttons.', 'wc-partner-program' ); ?></li>
+				<li><?php esc_html_e( 'Paste the bank\'s transaction reference into the row and click "Mark paid". The partner is emailed and the balance is cleared.', 'wc-partner-program' ); ?></li>
+			</ol>
+			<?php if ( ! $ready ) : ?>
+				<p><?php esc_html_e( 'Nobody is due a payout right now.', 'wc-partner-program' ); ?></p>
 			<?php else : ?>
-				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
-					<?php wp_nonce_field( 'wcpp_payouts' ); ?>
-					<table class="widefat striped">
-						<thead><tr><td class="check-column"><input type="checkbox" onclick="document.querySelectorAll('.wcpp-pay-cb').forEach(c=>c.checked=this.checked)" /></td><th><?php esc_html_e( 'Partner', 'wc-partner-program' ); ?></th><th><?php esc_html_e( 'Bank', 'wc-partner-program' ); ?></th><th><?php esc_html_e( 'Account', 'wc-partner-program' ); ?></th><th><?php esc_html_e( 'Commissions', 'wc-partner-program' ); ?></th><th><?php esc_html_e( 'Amount', 'wc-partner-program' ); ?></th></tr></thead>
-						<tbody>
-						<?php
-						foreach ( $balances as $b ) :
-							$p = $repo->find( (int) $b->partner_id );
-							if ( ! $p ) {
-								continue;
-							}
-							$bank  = $p->payout();
-							$ready = (float) $b->total >= $min && ! empty( $bank['acct_no'] ) && $p->is_active();
-							?>
-							<tr>
-								<th class="check-column"><input type="checkbox" class="wcpp-pay-cb" name="partner_ids[]" value="<?php echo esc_attr( (string) $p->id ); ?>" <?php checked( $ready ); ?> /></th>
-								<td><a href="<?php echo esc_url( self::url( array( 'tab' => 'partners', 'action' => 'edit', 'id' => $p->id ) ) ); ?>"><?php echo esc_html( $p->display_name() ); ?></a>
-									<?php if ( ! $p->is_active() ) : ?>
-										<span class="wcpp-badge wcpp-badge--<?php echo esc_attr( $p->status ); ?>"><?php echo esc_html( $p->status ); ?></span>
-									<?php endif; ?>
-								</td>
-								<td><?php echo esc_html( ! empty( $bank['bank'] ) ? Banks::label( $bank['bank'] ) : '—' ); ?></td>
-								<td><?php echo esc_html( ! empty( $bank['acct_no'] ) ? $bank['acct_no'] . ' · ' . ( $bank['acct_name'] ?? '' ) : __( 'missing', 'wc-partner-program' ) ); ?></td>
-								<td><?php echo esc_html( number_format_i18n( (int) $b->n ) ); ?></td>
-								<td><?php echo wp_kses_post( wc_price( (float) $b->total ) ); ?></td>
-							</tr>
-						<?php endforeach; ?>
-						</tbody>
-					</table>
-					<p>
-						<label><?php esc_html_e( 'Payment reference', 'wc-partner-program' ); ?> <input type="text" name="reference" value="<?php echo esc_attr( 'COMM' . current_time( 'Ym' ) ); ?>" maxlength="20" /></label>
-						<button class="button" name="action" value="wcpp_payout_csv"><?php esc_html_e( 'Export bank CSV', 'wc-partner-program' ); ?></button>
-						<button class="button button-primary" name="action" value="wcpp_payout_mark_paid" onclick="return confirm('<?php echo esc_js( __( 'Mark the selected balances as paid? Do this after the bank transfers are done.', 'wc-partner-program' ) ); ?>')"><?php esc_html_e( 'Mark selected as paid', 'wc-partner-program' ); ?></button>
-					</p>
-				</form>
+				<table class="widefat striped wcpp-pay-table">
+					<thead><tr>
+						<th><?php esc_html_e( 'Partner', 'wc-partner-program' ); ?></th>
+						<th><?php esc_html_e( 'Bank', 'wc-partner-program' ); ?></th>
+						<th><?php esc_html_e( 'Account number', 'wc-partner-program' ); ?></th>
+						<th><?php esc_html_e( 'Account name', 'wc-partner-program' ); ?></th>
+						<th><?php esc_html_e( 'Amount', 'wc-partner-program' ); ?></th>
+						<th><?php esc_html_e( 'Recipient reference', 'wc-partner-program' ); ?></th>
+						<th><?php esc_html_e( 'Record payment', 'wc-partner-program' ); ?></th>
+					</tr></thead>
+					<tbody>
+					<?php
+					foreach ( $ready as $r ) :
+						$p    = $r['partner'];
+						$ref  = self::suggested_reference( $p->code );
+						$form = 'wcpp-pay-' . $p->id;
+						?>
+						<tr>
+							<td><a href="<?php echo esc_url( self::url( array( 'tab' => 'partners', 'action' => 'edit', 'id' => $p->id ) ) ); ?>"><?php echo esc_html( $p->display_name() ); ?></a><br><small><?php echo esc_html( sprintf( /* translators: %d: count */ _n( '%d commission', '%d commissions', $r['n'], 'wc-partner-program' ), $r['n'] ) ); ?></small></td>
+							<td><?php echo esc_html( Banks::label( $r['bank']['bank'] ?? '' ) ); ?></td>
+							<td><?php self::copyable( $r['bank']['acct_no'] ?? '' ); ?></td>
+							<td><?php self::copyable( $r['bank']['acct_name'] ?? '' ); ?></td>
+							<td><?php self::copyable( number_format( $r['total'], 2, '.', '' ), 'RM ' ); ?></td>
+							<td><?php self::copyable( $ref ); ?></td>
+							<td>
+								<form id="<?php echo esc_attr( $form ); ?>" method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="wcpp-pay-form">
+									<?php wp_nonce_field( 'wcpp_payout_mark_one_' . $p->id ); ?>
+									<input type="hidden" name="action" value="wcpp_payout_mark_one" />
+									<input type="hidden" name="partner_id" value="<?php echo esc_attr( (string) $p->id ); ?>" />
+									<input type="hidden" name="expected" value="<?php echo esc_attr( number_format( $r['total'], 2, '.', '' ) ); ?>" />
+									<input type="text" name="bank_reference" placeholder="<?php esc_attr_e( 'Bank ref no.', 'wc-partner-program' ); ?>" maxlength="64" required />
+									<button class="button button-primary" onclick="return confirm('<?php echo esc_js( sprintf( /* translators: 1: amount, 2: name */ __( 'Record %1$s paid to %2$s?', 'wc-partner-program' ), 'RM ' . number_format( $r['total'], 2 ), $p->display_name() ) ); ?>')"><?php esc_html_e( 'Mark paid', 'wc-partner-program' ); ?></button>
+								</form>
+							</td>
+						</tr>
+					<?php endforeach; ?>
+					</tbody>
+					<tfoot><tr><th colspan="4"><?php esc_html_e( 'Total to pay', 'wc-partner-program' ); ?></th><th colspan="3"><?php echo wp_kses_post( wc_price( array_sum( array_column( $ready, 'total' ) ) ) ); ?></th></tr></tfoot>
+				</table>
+				<p><a class="button" href="<?php echo esc_url( $csv_url ); ?>"><?php esc_html_e( 'Download this list (CSV)', 'wc-partner-program' ); ?></a>
+				<span class="description"><?php esc_html_e( 'For your records, or to fill into a bank bulk-payment template later.', 'wc-partner-program' ); ?></span></p>
 			<?php endif; ?>
 		</div>
 
+		<?php if ( $waiting ) : ?>
+			<div class="wcpp-card">
+				<h2><?php esc_html_e( 'Not ready yet', 'wc-partner-program' ); ?></h2>
+				<table class="widefat striped">
+					<thead><tr><th><?php esc_html_e( 'Partner', 'wc-partner-program' ); ?></th><th><?php esc_html_e( 'Approved balance', 'wc-partner-program' ); ?></th><th><?php esc_html_e( 'Why', 'wc-partner-program' ); ?></th></tr></thead>
+					<tbody>
+					<?php foreach ( $waiting as $r ) : ?>
+						<tr>
+							<td><a href="<?php echo esc_url( self::url( array( 'tab' => 'partners', 'action' => 'edit', 'id' => $r['partner']->id ) ) ); ?>"><?php echo esc_html( $r['partner']->display_name() ); ?></a></td>
+							<td><?php echo wp_kses_post( wc_price( $r['total'] ) ); ?></td>
+							<td><?php echo esc_html( $r['reason'] ); ?></td>
+						</tr>
+					<?php endforeach; ?>
+					</tbody>
+				</table>
+			</div>
+		<?php endif; ?>
+
 		<div class="wcpp-card">
 			<h2><?php esc_html_e( 'Payout history', 'wc-partner-program' ); ?></h2>
+			<form method="get" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="wcpp-range-form">
+				<input type="hidden" name="action" value="wcpp_payout_year_csv" />
+				<?php wp_nonce_field( 'wcpp_payout_year_csv', '_wpnonce', false ); ?>
+				<label><?php esc_html_e( 'Yearly totals per partner (starting point for CP58):', 'wc-partner-program' ); ?>
+					<select name="year">
+						<?php for ( $y = (int) current_time( 'Y' ); $y >= (int) current_time( 'Y' ) - 5; $y-- ) : ?>
+							<option value="<?php echo esc_attr( (string) $y ); ?>" <?php selected( $y, (int) current_time( 'Y' ) - ( (int) current_time( 'n' ) <= 2 ? 1 : 0 ) ); ?>><?php echo esc_html( (string) $y ); ?></option>
+						<?php endfor; ?>
+					</select>
+				</label>
+				<button class="button"><?php esc_html_e( 'Download CSV', 'wc-partner-program' ); ?></button>
+			</form>
 			<?php if ( ! $history ) : ?>
 				<p><?php esc_html_e( 'No payouts yet.', 'wc-partner-program' ); ?></p>
 			<?php else : ?>
 				<table class="widefat striped">
-					<thead><tr><th><?php esc_html_e( 'Date', 'wc-partner-program' ); ?></th><th><?php esc_html_e( 'Partner', 'wc-partner-program' ); ?></th><th><?php esc_html_e( 'Amount', 'wc-partner-program' ); ?></th><th><?php esc_html_e( 'Reference', 'wc-partner-program' ); ?></th><th><?php esc_html_e( 'Batch', 'wc-partner-program' ); ?></th></tr></thead>
+					<thead><tr><th><?php esc_html_e( 'Date', 'wc-partner-program' ); ?></th><th><?php esc_html_e( 'Partner', 'wc-partner-program' ); ?></th><th><?php esc_html_e( 'Amount', 'wc-partner-program' ); ?></th><th><?php esc_html_e( 'Bank reference', 'wc-partner-program' ); ?></th><th><?php esc_html_e( 'Recorded by', 'wc-partner-program' ); ?></th></tr></thead>
 					<tbody>
 					<?php
 					foreach ( $history as $h ) :
-						$p = $repo->find( (int) $h->partner_id );
+						$p  = $repo->find( (int) $h->partner_id );
+						$by = ! empty( $h->recorded_by ) ? get_userdata( (int) $h->recorded_by ) : null;
 						?>
 						<tr>
 							<td><?php echo esc_html( Time::local( $h->paid_at ?: $h->created_at ) ); ?></td>
 							<td><?php echo esc_html( $p ? $p->display_name() : '#' . $h->partner_id ); ?></td>
 							<td><?php echo wp_kses_post( wc_price( (float) $h->amount, array( 'currency' => $h->currency ) ) ); ?></td>
 							<td><?php echo esc_html( (string) $h->reference ); ?></td>
-							<td><code><?php echo esc_html( (string) $h->batch_id ); ?></code></td>
+							<td><?php echo esc_html( $by ? $by->display_name : '—' ); ?></td>
 						</tr>
 					<?php endforeach; ?>
 					</tbody>
@@ -614,5 +681,26 @@ final class Menu {
 			<?php endif; ?>
 		</div>
 		<?php
+	}
+
+	/** Reference shown to the recipient in their bank statement (kept ≤ 20 chars, safe characters only). */
+	public static function suggested_reference( string $code ): string {
+		$ref = 'COMM' . current_time( 'ym' ) . ' ' . strtoupper( $code );
+		return substr( preg_replace( '/[^A-Za-z0-9 ]/', '', $ref ), 0, 20 );
+	}
+
+	private static function copyable( string $value, string $prefix = '' ): void {
+		if ( '' === $value ) {
+			echo '—';
+			return;
+		}
+		printf(
+			'<span class="wcpp-copyable"><code>%1$s%2$s</code> <button type="button" class="button-link wcpp-copy" data-copy="%3$s" aria-label="%4$s">%5$s</button></span>',
+			esc_html( $prefix ),
+			esc_html( $value ),
+			esc_attr( $value ),
+			esc_attr__( 'Copy', 'wc-partner-program' ),
+			esc_html__( 'Copy', 'wc-partner-program' )
+		);
 	}
 }
