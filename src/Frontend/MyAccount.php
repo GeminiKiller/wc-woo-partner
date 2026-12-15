@@ -9,6 +9,7 @@ use WCPP\Domain\PayoutRepository;
 use WCPP\Partners\Invitations;
 use WCPP\Reports\ReportQuery;
 use WCPP\Settings;
+use WCPP\Support\Materials;
 use WCPP\Support\Template;
 
 defined( 'ABSPATH' ) || exit;
@@ -79,6 +80,7 @@ final class MyAccount {
 		return array(
 			'dashboard'   => __( 'Dashboard', 'wc-partner-program' ),
 			'links'       => __( 'Links & invite', 'wc-partner-program' ),
+			'materials'   => __( 'Share kit', 'wc-partner-program' ),
 			'customers'   => __( 'My customers', 'wc-partner-program' ),
 			'downline'    => __( 'My team', 'wc-partner-program' ),
 			'commissions' => __( 'Commissions', 'wc-partner-program' ),
@@ -154,6 +156,13 @@ final class MyAccount {
 					'team_size' => $users->count_children( $partner->id, Partner::ACTIVE ),
 					'customers' => ( new CustomerLinkRepository() )->count_for_partner( $partner->id ),
 					'upline'    => $partner->parent_id ? $users->find( $partner->parent_id ) : null,
+				);
+			case 'links':
+				return array( 'products' => Materials::products_for( $partner ) );
+			case 'materials':
+				return array(
+					'messages' => Materials::messages_for( $partner ),
+					'banners'  => Materials::banners(),
 				);
 			case 'customers':
 				return array( 'customers' => $this->customers( $partner ) );

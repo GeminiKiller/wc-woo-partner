@@ -44,7 +44,7 @@ final class Lifecycle {
 		$paid       = Settings::paid_statuses();
 		$base       = new BaseCalculator();
 
-		foreach ( $this->commissions->due_for_approval() as $row ) {
+		foreach ( $this->commissions->due_for_approval( 500, Settings::bool( 'fraud_hold' ) ) as $row ) {
 			$order = wc_get_order( (int) $row->order_id );
 			if ( ! $order || ! in_array( $order->get_status(), $paid, true ) || $base->kept_ratio( $order ) <= 0 ) {
 				// Order no longer paid: leave for the status handlers, push the date out.

@@ -19,3 +19,21 @@
 .wcpp-status--paid{background:#e3eefc;color:#1a4f9c}
 .wcpp-status--rejected{background:#fde8e8;color:#9b1c1c}
 .wcpp-status--pending{background:#fff4e0;color:#8a5300}
+.wcpp-share{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;margin-top:.5rem}
+.wcpp-share>span{font-size:.9em;opacity:.8}
+.wcpp-share .button{font-size:.85em;padding:.35rem .75rem;line-height:1.4}
+.wcpp-share--wa{background:#25d366!important;border-color:#25d366!important;color:#fff!important}
+.wcpp-share--fb{background:#1877f2!important;border-color:#1877f2!important;color:#fff!important}
+.wcpp-share--tg{background:#229ed9!important;border-color:#229ed9!important;color:#fff!important}
+.wcpp-product-picker select{width:100%;margin-bottom:.5rem}
+.wcpp-message{margin:0 0 1.25rem}
+.wcpp-message label{display:block;font-weight:600;margin-bottom:.25rem}
+.wcpp-message textarea{width:100%;resize:vertical}
+.wcpp-banner-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:1rem}
+.wcpp-banner-card{margin:0;border:1px solid rgba(0,0,0,.1);border-radius:6px;padding:.75rem}
+.wcpp-banner-card img{display:block;max-width:100%;height:auto;margin:0 auto .5rem}
+.wcpp-banner-card figcaption{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center}
+.wcpp-visually-hidden{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.wcpp textarea{font-family:inherit;font-size:.95em;line-height:1.5}
+.wcpp-share--wa,.wcpp-share--fb,.wcpp-share--tg{display:inline-flex!important;align-items:center;text-decoration:none!important;padding:.35rem .75rem!important;font-size:.85em!important;line-height:1.4!important;border-radius:4px}
+.wcpp-copy .button,.wcpp-copy a.button{white-space:nowrap}

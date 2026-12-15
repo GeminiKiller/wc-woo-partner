@@ -23,16 +23,16 @@ final class Actions {
 
 	public function register(): void {
 		add_action( 'admin_init', array( $this, 'bulk' ) );
-		foreach ( array( 'partner_status', 'partner_save', 'partner_create', 'commission_manual', 'approve_due', 'commissions_csv', 'payout_csv', 'payout_mark_one', 'payout_year_csv' ) as $a ) {
+		foreach ( array( 'partner_status', 'partner_save', 'partner_create', 'commission_manual', 'approve_due', 'commissions_csv', 'payout_csv', 'payout_mark_one', 'payout_year_csv', 'materials_save' ) as $a ) {
 			add_action( 'admin_post_wcpp_' . $a, array( $this, $a ) );
 		}
 	}
 
-	private function guard( string $nonce_action ): void {
+	private function guard( string $nonce_action, string $field = '_wpnonce' ): void {
 		if ( ! current_user_can( Menu::CAP ) ) {
 			wp_die( esc_html__( 'Sorry, you are not allowed to do that.', 'wc-partner-program' ), 403 );
 		}
-		check_admin_referer( $nonce_action );
+		check_admin_referer( $nonce_action, $field );
 	}
 
 	private function back( string $msg, bool $error = false, array $args = array() ): void {
@@ -51,7 +51,7 @@ final class Actions {
 			return;
 		}
 		$which = sanitize_key( wp_unslash( $_POST['wcpp_bulk'] ) );
-		$this->guard( 'wcpp_bulk_' . $which );
+		$this->guard( 'wcpp_bulk_' . $which, '_wcpp_bulk_nonce' ); // the list table prints its own _wpnonce in the same form.
 		$action = sanitize_key( wp_unslash( $_POST['action'] ?? '-1' ) );
 		if ( '-1' === $action || '' === $action ) {
 			$action = sanitize_key( wp_unslash( $_POST['action2'] ?? '' ) );
@@ -86,6 +86,12 @@ final class Actions {
 			$repo = new CommissionRepository();
 			foreach ( $ids as $id ) {
 				$row = $repo->find( $id );
+				if ( $row && 'reviewed' === $action && ! empty( $row->flags ) ) {
+					$repo->update( $id, array( 'flags' => null ) );
+					AuditLog::record( 'commission', $id, 'reviewed', $row->flags, null );
+					++$n;
+					continue;
+				}
 				if ( ! $row || ! isset( $map[ $action ] ) || Commission::PAID === $row->status ) {
 					continue; // paid rows are never changed by bulk actions.
 				}
@@ -96,13 +102,39 @@ final class Actions {
 				if ( Commission::PENDING === $map[ $action ] ) {
 					$data['approve_after'] = Time::plus_days( Settings::int( 'hold_days' ) );
 				}
+				if ( Commission::APPROVED === $map[ $action ] && ! empty( $row->flags ) ) {
+					$data['flags'] = null; // approving by hand counts as reviewing it.
+				}
 				$repo->update( $id, $data );
 				AuditLog::record( 'commission', $id, 'status', $row->status, $map[ $action ] );
 				++$n;
 			}
 		}
+		// Return to the same list with its filters (wp_get_referer() is empty when posting to the same URL).
+		$keep = array();
+		foreach ( array( 'tab', 'status', 'type', 'partner_id', 'order_id', 'from', 'to', 'flagged', 'paged', 's' ) as $k ) {
+			if ( isset( $_GET[ $k ] ) && '' !== $_GET[ $k ] ) {
+				$keep[ $k ] = sanitize_text_field( wp_unslash( $_GET[ $k ] ) );
+			}
+		}
 		/* translators: %d: count */
-		$this->back( sprintf( _n( '%d item updated.', '%d items updated.', $n, 'wc-partner-program' ), $n ) );
+		$this->back( sprintf( _n( '%d item updated.', '%d items updated.', $n, 'wc-partner-program' ), $n ), false, $keep ?: array( 'tab' => $which ) );
+	}
+
+	public function materials_save(): void {
+		$this->guard( 'wcpp_materials_save' );
+		$messages = array();
+		foreach ( (array) ( $_POST['messages'] ?? array() ) as $m ) {
+			if ( is_array( $m ) ) {
+				$messages[] = array(
+					'title' => wp_unslash( (string) ( $m['title'] ?? '' ) ),
+					'text'  => wp_unslash( (string) ( $m['text'] ?? '' ) ),
+				);
+			}
+		}
+		$banners = array_filter( array_map( 'absint', explode( ',', sanitize_text_field( wp_unslash( $_POST['banners'] ?? '' ) ) ) ) );
+		\WCPP\Support\Materials::save( $messages, $banners );
+		$this->back( __( 'Share kit saved.', 'wc-partner-program' ), false, array( 'tab' => 'materials' ) );
 	}
 
 	public function partner_status(): void {

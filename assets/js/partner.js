@@ -36,4 +36,21 @@
 			done();
 		}
 	} );
+
+	var pick = document.getElementById( 'wcpp-product-pick' );
+	if ( pick ) {
+		pick.addEventListener( 'change', function () {
+			var row = pick.parentNode.querySelector( '.wcpp-copy' );
+			var out = document.getElementById( 'wcpp-link-product' );
+			var wa = document.getElementById( 'wcpp-product-wa' );
+			if ( ! pick.value ) {
+				row.hidden = true;
+				return;
+			}
+			var name = pick.options[ pick.selectedIndex ].dataset.name || '';
+			out.value = pick.value;
+			wa.href = 'https://wa.me/?text=' + encodeURIComponent( name + ': ' + pick.value );
+			row.hidden = false;
+		} );
+	}
 } )();

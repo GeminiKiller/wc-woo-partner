@@ -82,6 +82,7 @@ final class CommissionCreator {
 			return array(); // already created by a concurrent request.
 		}
 
+		$flags         = ( new FraudCheck() )->check( $order, $direct, $upline, $attr['method'] );
 		$approve_after = Time::plus_days( Settings::int( 'hold_days' ) );
 		$ids           = array();
 		$common        = array(
@@ -91,11 +92,13 @@ final class CommissionCreator {
 			'currency'      => $currency,
 			'status'        => Commission::PENDING,
 			'approve_after' => $approve_after,
+			'flags'         => $flags ? implode( ',', $flags ) : null,
 		);
 
 		if ( Attribution::METHOD_OWN !== $attr['method'] ) {
-			$rate   = $this->rates->direct( $direct, $order );
-			$amount = RateResolver::amount( $base, $rate );
+			$calc   = $this->rates->for_order( $order, $direct, RateResolver::DIRECT, $this->base );
+			$rate   = $calc['rate'];
+			$amount = $calc['amount'];
 			if ( $amount > 0 ) {
 				$ids[] = $this->commissions->insert(
 					$common + array(
@@ -112,8 +115,9 @@ final class CommissionCreator {
 		}
 
 		if ( $upline ) {
-			$rate   = $this->rates->override( $upline, $order );
-			$amount = RateResolver::amount( $base, $rate );
+			$calc   = $this->rates->for_order( $order, $upline, RateResolver::OVERRIDE, $this->base );
+			$rate   = $calc['rate'];
+			$amount = $calc['amount'];
 			if ( $amount > 0 ) {
 				$ids[] = $this->commissions->insert(
 					$common + array(
@@ -145,6 +149,17 @@ final class CommissionCreator {
 				count( $ids )
 			)
 		);
+
+		if ( $flags && $ids ) {
+			$order->add_order_note(
+				sprintf(
+					/* translators: %s: list of reasons */
+					__( 'Partner Program: commission flagged for review (%s). It will not be approved until an admin reviews it under WooCommerce → Partners → Commissions.', 'wc-partner-program' ),
+					implode( '; ', FraudCheck::describe( implode( ',', $flags ) ) )
+				)
+			);
+			do_action( 'wcpp_commissions_flagged', $order, $ids, $flags );
+		}
 
 		do_action( 'wcpp_commissions_created', $order, $ids );
 		return $ids;

@@ -45,9 +45,16 @@ final class CommissionRepository {
 	}
 
 	/** @return object[] pending rows due for approval */
-	public function due_for_approval( int $limit = 500 ): array {
+	public function due_for_approval( int $limit = 500, bool $skip_flagged = false ): array {
 		global $wpdb;
-		return $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$this->table()} WHERE status = %s AND approve_after IS NOT NULL AND approve_after <= %s ORDER BY id LIMIT %d", Commission::PENDING, Time::now(), $limit ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$flag = $skip_flagged ? " AND (flags IS NULL OR flags = '')" : '';
+		return $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$this->table()} WHERE status = %s AND approve_after IS NOT NULL AND approve_after <= %s{$flag} ORDER BY id LIMIT %d", Commission::PENDING, Time::now(), $limit ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+	}
+
+	/** Pending or approved rows still flagged for review. */
+	public function count_flagged(): int {
+		global $wpdb;
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$this->table()} WHERE flags IS NOT NULL AND flags <> '' AND status = %s", Commission::PENDING ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 	}
 
 	/** Totals per status for a partner. */
@@ -73,6 +80,7 @@ final class CommissionRepository {
 				'status'     => '',
 				'type'       => '',
 				'order_id'   => 0,
+				'flagged'    => false,
 				'from'       => '',
 				'to'         => '',
 				'per_page'   => 20,
@@ -91,6 +99,9 @@ final class CommissionRepository {
 		}
 		if ( $args['order_id'] ) {
 			$where[] = $wpdb->prepare( 'order_id = %d', $args['order_id'] );
+		}
+		if ( $args['flagged'] ) {
+			$where[] = $wpdb->prepare( "flags IS NOT NULL AND flags <> '' AND status = %s", Commission::PENDING );
 		}
 		if ( $args['from'] ) {
 			$where[] = $wpdb->prepare( 'created_at >= %s', $args['from'] . ' 00:00:00' );

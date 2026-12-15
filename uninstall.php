@@ -16,3 +16,9 @@ foreach ( array( 'partners', 'referrals', 'commissions', 'customer_links', 'clic
 delete_option( 'wcpp_settings' );
 delete_option( 'wcpp_db_version' );
 delete_option( 'wcpp_flush_rewrite' );
+delete_option( 'wcpp_materials' );
+delete_metadata( 'user', 0, '_wcpp_ip_hashes', '', true );
+delete_metadata( 'post', 0, '_wcpp_rate_direct', '', true );
+delete_metadata( 'post', 0, '_wcpp_rate_override', '', true );
+delete_metadata( 'term', 0, '_wcpp_rate_direct', '', true );
+delete_metadata( 'term', 0, '_wcpp_rate_override', '', true );

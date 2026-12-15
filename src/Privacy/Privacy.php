@@ -117,6 +117,7 @@ final class Privacy {
 					'status'         => 'suspended',
 				)
 			);
+			delete_user_meta( $user->ID, \WCPP\Commission\FraudCheck::META_IPS );
 			AuditLog::record( 'partner', $partner->id, 'privacy_erase' );
 			$removed = true;
 			$kept    = true;

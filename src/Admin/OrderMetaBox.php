@@ -63,6 +63,10 @@ final class OrderMetaBox {
 				esc_html( \WCPP\Domain\Commission::status_label( $r->status ) )
 			);
 		}
+		$flags = array_values( array_filter( array_map( static fn( $r ) => (string) $r->flags, $rows ) ) );
+		if ( $flags ) {
+			echo '<div class="wcpp-order-flags"><strong>' . esc_html__( 'Flagged for review:', 'wc-partner-program' ) . '</strong>' . wp_kses_post( CommissionsTable::flag_badge( $flags[0] ) ) . '</div>';
+		}
 		if ( $rows ) {
 			echo '<p><a href="' . esc_url( Menu::url( array( 'tab' => 'commissions', 'order_id' => $order->get_id() ) ) ) . '">' . esc_html__( 'Manage commissions', 'wc-partner-program' ) . '</a></p>';
 		}

@@ -120,6 +120,14 @@ final class SettingsPage extends \WC_Settings_Page {
 				'css'               => 'width:100px',
 			),
 			array(
+				'title'   => __( 'Possible self-referrals', 'wc-partner-program' ),
+				'desc'    => __( 'Hold flagged commissions until I review them', 'wc-partner-program' ),
+				'desc_tip' => __( 'A referred order is flagged when it has the same email, phone number, address or internet connection (IP) as the partner or their upline. Flagged commissions stay pending until you mark them reviewed or approve them. Untick to only show the flag.', 'wc-partner-program' ),
+				'id'      => "{$o}[fraud_hold]",
+				'type'    => 'checkbox',
+				'default' => $d['fraud_hold'],
+			),
+			array(
 				'type' => 'sectionend',
 				'id'   => 'wcpp_payouts',
 			),

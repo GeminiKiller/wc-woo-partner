@@ -25,6 +25,7 @@ final class Plugin {
 		( new Integration\OrderStatus() )->register();
 		( new Integration\Coupons() )->register();
 		( new Commission\Lifecycle() )->register();
+		( new Commission\FraudCheck() )->register();
 		( new Frontend\MyAccount() )->register();
 		( new Frontend\Shortcodes() )->register();
 		( new Emails\EmailsRegistry() )->register();
@@ -33,6 +34,7 @@ final class Plugin {
 		if ( is_admin() ) {
 			( new Admin\Menu() )->register();
 			( new Admin\OrderMetaBox() )->register();
+			( new Admin\ProductRates() )->register();
 			( new Admin\Actions() )->register();
 			add_filter(
 				'woocommerce_get_settings_pages',

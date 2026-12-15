@@ -38,6 +38,7 @@ final class CommissionsTable extends \WP_List_Table {
 			'status'     => isset( $_GET['status'] ) ? sanitize_key( wp_unslash( $_GET['status'] ) ) : '',
 			'type'       => isset( $_GET['type'] ) ? sanitize_key( wp_unslash( $_GET['type'] ) ) : '',
 			'order_id'   => isset( $_GET['order_id'] ) ? absint( $_GET['order_id'] ) : 0,
+			'flagged'    => ! empty( $_GET['flagged'] ),
 			'from'       => $date( 'from' ),
 			'to'         => $date( 'to' ),
 		);
@@ -62,6 +63,7 @@ final class CommissionsTable extends \WP_List_Table {
 	protected function get_bulk_actions() {
 		return array(
 			'approve' => __( 'Approve', 'wc-partner-program' ),
+			'reviewed' => __( 'Mark reviewed (allow approval)', 'wc-partner-program' ),
 			'pending' => __( 'Set pending', 'wc-partner-program' ),
 			'reject'  => __( 'Reject', 'wc-partner-program' ),
 		);
@@ -101,6 +103,7 @@ final class CommissionsTable extends \WP_List_Table {
 		echo '</select> ';
 		echo '<input type="date" name="from" value="' . esc_attr( $a['from'] ) . '" /> – <input type="date" name="to" value="' . esc_attr( $a['to'] ) . '" /> ';
 		echo '<input type="number" name="order_id" placeholder="' . esc_attr__( 'Order #', 'wc-partner-program' ) . '" value="' . esc_attr( $a['order_id'] ? (string) $a['order_id'] : '' ) . '" style="width:90px" /> ';
+		echo '<label class="wcpp-flag-filter"><input type="checkbox" name="flagged" value="1" ' . checked( $a['flagged'], true, false ) . ' /> ' . esc_html__( 'Needs review only', 'wc-partner-program' ) . '</label> ';
 		submit_button( __( 'Filter', 'wc-partner-program' ), 'secondary', '', false );
 		$export = wp_nonce_url( add_query_arg( array_filter( $a ) + array( 'action' => 'wcpp_commissions_csv' ), admin_url( 'admin-post.php' ) ), 'wcpp_commissions_csv' );
 		echo ' <a class="button" href="' . esc_url( $export ) . '">' . esc_html__( 'Export CSV', 'wc-partner-program' ) . '</a>';
@@ -140,12 +143,26 @@ final class CommissionsTable extends \WP_List_Table {
 				return wp_kses_post( $out );
 			case 'status':
 				$out = '<span class="wcpp-badge wcpp-badge--' . esc_attr( $item->status ) . '">' . esc_html( Commission::status_label( $item->status ) ) . '</span>';
-				if ( Commission::PENDING === $item->status && $item->approve_after ) {
+				if ( ! empty( $item->flags ) ) {
+					$out .= ' ' . self::flag_badge( $item->flags, Commission::PENDING === $item->status );
+				} elseif ( Commission::PENDING === $item->status && $item->approve_after ) {
 					$out .= '<br><small>' . esc_html( Time::local( $item->approve_after ) ) . '</small>';
 				}
 				return $out;
 		}
 		return '';
+	}
+
+	/** "Review" badge listing why a commission was flagged. */
+	public static function flag_badge( string $flags, bool $needs_review = true ): string {
+		$reasons = \WCPP\Commission\FraudCheck::describe( $flags );
+		$label   = $needs_review ? __( 'Review', 'wc-partner-program' ) : __( 'Flagged', 'wc-partner-program' );
+		$out     = '<span class="wcpp-badge wcpp-badge--flag' . ( $needs_review ? '' : ' wcpp-badge--flag-old' ) . '" title="' . esc_attr( implode( "\n", $reasons ) ) . '">' . esc_html( $label ) . '</span>';
+		$out    .= '<ul class="wcpp-flags">';
+		foreach ( $reasons as $r ) {
+			$out .= '<li>' . esc_html( $r ) . '</li>';
+		}
+		return $out . '</ul>';
 	}
 
 	public function no_items() {

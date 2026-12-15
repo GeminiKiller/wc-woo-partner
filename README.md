@@ -18,7 +18,12 @@ Built for a single Malaysian store: MYR payouts, Malaysian banks, PDPA consent, 
 - **Commissions**
   - Default rates: 5% direct, plus 5% team commission for the upline (one level only).
   - Both rates can be changed store-wide or per partner.
+  - Products, variations and product categories can have their own rates (the **Partner rate** and **Upline rate** fields). For each order line the rate is: the product's (a variation's own first, then its parent's), else its category's (the lowest if it is in several), else the partner's own, else the store default. Set 0 to pay nothing on a product or category.
   - Tax, shipping and fees are excluded by default.
+- **Possible self-referral flags**
+  - A referred order is flagged when it has the same email, phone number, address or internet connection (IP) as the referring partner or their upline. Phone numbers match in any format (012-345 6789 = +60123456789).
+  - Flagged commissions stay pending past the hold period until you review them (WooCommerce → Partners → Commissions → *Needs review only*, then **Mark reviewed** or **Reject**). A notice and the order screen show the reason. You can turn holding off in the settings and keep the flag as information only.
+  - Partner IPs are kept only as keyed hashes (the last 10, recorded at login and on the partner page).
 - **Commission stages:** pending → approved after 30 days (a nightly job) → paid.
   - A cancelled order rejects its commissions.
   - A refund reduces them proportionally.
@@ -32,7 +37,8 @@ Built for a single Malaysian store: MYR payouts, Malaysian banks, PDPA consent, 
   - **CIMB bulk upload:** CIMB doesn't publish the BizChannel bulk file layout. It comes from the BizConverter Excel template or the sample file inside BizChannel. When you move to bulk payments, get that template and the CSV export can be mapped to it.
 - **Partner area** (My Account → Partner Program, or the `[wcpp_dashboard]` shortcode). Tabs:
   - dashboard with stats
-  - links and invite (including email invites)
+  - links and invite (including email invites), WhatsApp/Facebook/Telegram share buttons, and a product picker that shows the rate earned on each product
+  - share kit: ready-made messages (English and Bahasa Melayu by default) with the partner's link filled in, and banners to download or embed
   - my customers (masked names and emails)
   - my team
   - commissions
@@ -43,6 +49,7 @@ Built for a single Malaysian store: MYR payouts, Malaysian banks, PDPA consent, 
   - Partner page: status, code, upline, rates, team, audit log.
   - Commission list with filters, bulk actions, CSV export and manual adjustments.
   - Payouts.
+  - Share kit: edit the ready-made messages (placeholders `{link}`, `{code}`, `{coupon}`, `{name}`, `{store}`) and pick banners from the Media Library.
   - A partner box on each order, with manual re-assignment.
 - **Emails** (all under WooCommerce → Settings → Emails): application received/approved/rejected, admin new application, new referral sale, new team member, commissions approved, invitation, payout sent.
 - **Compatibility:** works with HPOS and the block Cart/Checkout. Personal-data export/erase tools and suggested privacy-policy text are included. WP-CLI commands: `wp wcpp approve-due|create|list`.
@@ -63,7 +70,7 @@ Built for a single Malaysian store: MYR payouts, Malaysian banks, PDPA consent, 
 Both suites run against a real WordPress + WooCommerce site and **wipe the plugin's tables**. Use a dev site only.
 
 ```bash
-WCPP_ALLOW_DESTRUCTIVE_TESTS=1 wp eval-file tests/integration/run.php       # 61 checks: rules, refunds, payouts, reports
+WCPP_ALLOW_DESTRUCTIVE_TESTS=1 wp eval-file tests/integration/run.php       # 95 checks: rules, rates, flags, refunds, payouts, reports, share kit
 BASE_URL=http://localhost:8080 WP_PATH=/path/to/site node tests/e2e/run.cjs  # browser: block checkout + invite signup + screens
 ```
 
@@ -80,6 +87,8 @@ Filters:
 - `wcpp_rate_override`
 - `wcpp_commission_base`
 - `wcpp_item_is_commissionable` (use it to exclude products or categories)
+- `wcpp_product_rate`
+- `wcpp_fraud_flags`
 - `wcpp_attribution_result`
 - `wcpp_banks`
 - `wcpp_send_email`
@@ -89,6 +98,7 @@ Actions:
 - `wcpp_partner_approved`
 - `wcpp_partner_status_changed`
 - `wcpp_commissions_created`
+- `wcpp_commissions_flagged`
 - `wcpp_referral_click`
 
 Themes can override templates in `yourtheme/wc-partner-program/`.

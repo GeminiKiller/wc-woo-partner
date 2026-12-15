@@ -123,12 +123,26 @@ async function fillCheckout( page, email ) {
 		await page.fill( '#password', 'bobpass123' );
 		await page.click( 'button[name="login"]' );
 		await page.waitForLoadState( 'networkidle' );
-		for ( const tab of [ 'dashboard', 'links', 'customers', 'downline', 'commissions', 'payouts' ] ) {
+		let partnerClean = true;
+		for ( const tab of [ 'dashboard', 'links', 'materials', 'customers', 'downline', 'commissions', 'payouts' ] ) {
 			await page.goto( `${ BASE }/my-account/partner/?tab=${ tab }` );
+			if ( /Fatal error|<b>Warning<\/b>|<b>Notice<\/b>/.test( await page.content() ) ) {
+				partnerClean = false;
+				console.log( '    PHP error on partner tab', tab );
+			}
 			await page.screenshot( { path: `${ SHOTS }/partner-${ tab }.png`, fullPage: true } );
 		}
-		const body = await page.content();
-		check( ! /Fatal error|Warning:|Notice:/.test( body ), 'No PHP errors on partner pages' );
+		check( partnerClean, 'No PHP errors on partner pages' );
+		await page.goto( `${ BASE }/my-account/partner/?tab=links` );
+		if ( await page.$( '#wcpp-product-pick' ) ) {
+			await page.selectOption( '#wcpp-product-pick', { index: 1 } );
+			const link = await page.inputValue( '#wcpp-link-product' );
+			const wa = await page.getAttribute( '#wcpp-product-wa', 'href' );
+			check( link.includes( 'ref=bob' ) && wa.startsWith( 'https://wa.me/?text=' ), 'Product picker builds a link with the partner code and a WhatsApp share' );
+		}
+		await page.goto( `${ BASE }/my-account/partner/?tab=materials` );
+		const msg = await page.locator( '.wcpp-message textarea' ).first().inputValue().catch( () => '' );
+		check( msg.includes( 'ref=bob' ), 'Share kit messages include the partner\'s link' );
 		await ctx.close();
 	}
 
@@ -180,6 +194,23 @@ async function fillCheckout( page, email ) {
 			await page.screenshot( { path: `${ SHOTS }/admin-${ name }.png`, fullPage: true } );
 		}
 		check( clean, 'Admin screens render without PHP errors' );
+
+		// Bulk actions on the commissions list (regression: the list table's own nonce used to clash with ours).
+		const pendingId = sql( "SELECT id FROM wp_wcpp_commissions WHERE status IN ('pending','approved') AND type<>'adjustment' ORDER BY id DESC LIMIT 1" );
+		if ( pendingId ) {
+			await page.goto( `${ BASE }/wp-admin/admin.php?page=wcpp&tab=commissions` );
+			await page.check( `tbody#the-list input[name="ids[]"][value="${ pendingId }"]` );
+			await page.selectOption( '#bulk-action-selector-top', 'reject' );
+			await Promise.all( [ page.waitForNavigation(), page.click( '#doaction' ) ] );
+			check( page.url().includes( 'tab=commissions' ) && ( await page.content() ).includes( '1 item updated' ), 'Bulk action on commissions works and returns to the list' );
+			check( 'rejected' === sql( `SELECT status FROM wp_wcpp_commissions WHERE id=${ pendingId }` ), 'Bulk-rejected commission saved as rejected' );
+		}
+
+		// Share kit page and product rate field render.
+		await page.goto( `${ BASE }/wp-admin/admin.php?page=wcpp&tab=materials` );
+		check( !! ( await page.$( '#wcpp-add-banners' ) ), 'Share kit admin page renders' );
+		await page.goto( `${ BASE }/wp-admin/post.php?post=${ PRODUCT_ID }&action=edit` );
+		check( !! ( await page.$( '#_wcpp_rate_direct' ) ), 'Partner rate field shown on the product screen' );
 		await ctx.close();
 	}
 

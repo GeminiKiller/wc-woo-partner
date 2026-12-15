@@ -72,6 +72,9 @@ function t_user( string $slug, string $first ): int {
 	return (int) $id;
 }
 
+foreach ( wc_get_products( array( 'limit' => -1, 'return' => 'ids', 'status' => 'any', 's' => 'wcpptest' ) ) as $old ) {
+	wc_get_product( $old )->delete( true );
+}
 $GLOBALS['product_id'] = (int) wc_get_products( array( 'limit' => 1, 'return' => 'ids', 'status' => 'publish' ) )[0];
 
 /**
@@ -289,6 +292,179 @@ t_eq( 1, count( $team ), 'Alice has one team member' );
 t_assert( (float) $team[0]->earned > 0 && (float) $team[0]->purchases >= 200, 'Team report shows Bob\'s sales, purchases and Alice\'s earnings' );
 $stats = $q->partner_stats( $bob->id, gmdate( 'Y-m-d', time() - DAY_IN_SECONDS ), gmdate( 'Y-m-d', time() + DAY_IN_SECONDS ) );
 t_assert( $stats['orders'] >= 4, 'Partner stats count Bob\'s referred orders' );
+
+/* ------------------------------------------------------------------ v0.3 */
+/**
+ * Order with several products and optional billing phone / address / IP.
+ *
+ * @param array<int, float> $lines product_id => line total
+ */
+function t_order_lines( array $lines, array $opts = array() ): WC_Order {
+	$_COOKIE = array();
+	if ( ! empty( $opts['cookie'] ) ) {
+		$_COOKIE[ Cookie::REF ] = $opts['cookie'] . '|0';
+	}
+	$order = wc_create_order( array( 'customer_id' => 0 ) );
+	foreach ( $lines as $pid => $total ) {
+		$order->add_product( wc_get_product( $pid ), 1, array( 'subtotal' => $total, 'total' => $total ) );
+	}
+	$order->set_billing_email( $opts['email'] ?? 'wcpptest-guest-' . wp_generate_password( 6, false ) . '@example.test' );
+	$order->set_billing_first_name( 'Guest' );
+	$order->set_billing_phone( $opts['phone'] ?? '' );
+	$order->set_billing_address_1( $opts['address'] ?? '' );
+	$order->set_billing_postcode( $opts['postcode'] ?? '' );
+	$order->set_customer_ip_address( $opts['ip'] ?? '' );
+	$order->calculate_totals( false );
+	$order->save();
+	do_action( 'woocommerce_store_api_checkout_order_processed', $order );
+	$_COOKIE = array();
+	$order   = wc_get_order( $order->get_id() );
+	$order->update_status( 'processing' );
+	return wc_get_order( $order->get_id() );
+}
+function t_product( string $name, array $meta = array(), array $cats = array() ): int {
+	$p = new WC_Product_Simple();
+	$p->set_name( 'wcpptest ' . $name );
+	$p->set_status( 'publish' );
+	$p->set_regular_price( '100' );
+	$p->set_category_ids( $cats );
+	foreach ( $meta as $k => $v ) {
+		$p->update_meta_data( $k, $v );
+	}
+	return $p->save();
+}
+function t_cat( string $name, array $meta = array() ): int {
+	$existing = term_exists( 'wcpptest-' . $name, 'product_cat' );
+	$id       = $existing ? (int) $existing['term_id'] : (int) wp_insert_term( 'wcpptest-' . $name, 'product_cat' )['term_id'];
+	foreach ( array( '_wcpp_rate_direct', '_wcpp_rate_override' ) as $k ) {
+		delete_term_meta( $id, $k );
+	}
+	foreach ( $meta as $k => $v ) {
+		update_term_meta( $id, $k, $v );
+	}
+	return $id;
+}
+
+t_section( 'Per-product and per-category rates' );
+$cat_low  = t_cat( 'low', array( '_wcpp_rate_direct' => '2' ) );
+$cat_hi   = t_cat( 'high', array( '_wcpp_rate_direct' => '8', '_wcpp_rate_override' => '4' ) );
+$cat_mid  = t_cat( 'mid', array( '_wcpp_rate_direct' => '3' ) );
+$p_own    = t_product( 'own-rate', array( '_wcpp_rate_direct' => '10', '_wcpp_rate_override' => '1' ), array( $cat_low ) );
+$p_low    = t_product( 'low-cat', array(), array( $cat_low ) );
+$p_two    = t_product( 'two-cats', array(), array( $cat_hi, $cat_mid ) );
+$p_plain  = t_product( 'plain' );
+$p_zero   = t_product( 'zero', array( '_wcpp_rate_direct' => '0', '_wcpp_rate_override' => '0' ) );
+$rr       = new \WCPP\Commission\RateResolver();
+t_eq( 10.0, $rr->product_rate( $p_own, 0, 'direct' ), 'Product rate beats its category rate' );
+t_eq( 2.0, $rr->product_rate( $p_low, 0, 'direct' ), 'Category rate used when the product has none' );
+t_eq( 3.0, $rr->product_rate( $p_two, 0, 'direct' ), 'Lowest category rate used when a product is in several' );
+t_eq( null, $rr->product_rate( $p_plain, 0, 'direct' ), 'No product or category rate → partner/store rate' );
+
+$var_parent = new WC_Product_Variable();
+$var_parent->set_name( 'wcpptest variable' );
+$var_parent->set_status( 'publish' );
+$var_parent->update_meta_data( '_wcpp_rate_direct', '6' );
+$var_parent_id = $var_parent->save();
+$v1 = new WC_Product_Variation();
+$v1->set_parent_id( $var_parent_id );
+$v1->set_regular_price( '100' );
+$v1->update_meta_data( '_wcpp_rate_direct', '12' );
+$v1_id = $v1->save();
+$v2 = new WC_Product_Variation();
+$v2->set_parent_id( $var_parent_id );
+$v2->set_regular_price( '100' );
+$v2_id = $v2->save();
+$rr2 = new \WCPP\Commission\RateResolver();
+t_eq( 12.0, $rr2->product_rate( $var_parent_id, $v1_id, 'direct' ), 'Variation\'s own rate used' );
+t_eq( 6.0, $rr2->product_rate( $var_parent_id, $v2_id, 'direct' ), 'Variation without a rate uses the parent product\'s' );
+
+$bob_now   = $repo->find( $bob->id );
+$alice_now = $repo->find( $alice->id );
+$o_mix     = t_order_lines( array( $p_own => 100, $p_low => 100, $p_two => 100, $p_plain => 100 ), array( 'cookie' => $bob->code ) );
+$fb_d      = $rr->direct( $bob_now );
+$fb_o      = $rr->override( $alice_now );
+$d_row     = t_row_for( $o_mix->get_id(), $bob->id, Commission::TYPE_DIRECT );
+$o_row     = t_row_for( $o_mix->get_id(), $alice->id, Commission::TYPE_OVERRIDE );
+t_eq( round( 10 + 2 + 3 + $fb_d, 4 ), (float) $d_row?->amount, 'Mixed order: Bob earns 10% + 2% + 3% + his own rate, line by line' );
+t_eq( round( 1 + $fb_o + 4 + $fb_o, 4 ), (float) $o_row?->amount, 'Mixed order: Alice\'s team commission uses product, category and default team rates' );
+t_eq( round( ( 15 + $fb_d ) / 400 * 100, 4 ), (float) $d_row?->rate, 'Stored rate is the blended rate on the order' );
+$o_zero = t_order_lines( array( $p_zero => 100 ), array( 'cookie' => $bob->code ) );
+t_eq( 0, count( t_rows( $o_zero->get_id() ) ), 'A product set to 0% pays no commission' );
+wc_create_refund( array( 'order_id' => $o_mix->get_id(), 'amount' => 200, 'reason' => 'half' ) );
+t_eq( round( ( 15 + $fb_d ) / 2, 4 ), (float) t_row_for( $o_mix->get_id(), $bob->id, Commission::TYPE_DIRECT )->amount, 'Refund still scales a mixed-rate commission' );
+
+t_section( 'Possible self-referral flags' );
+update_user_meta( $ub, 'billing_phone', '012-345 6789' );
+update_user_meta( $ub, 'billing_address_1', '12, Jalan Ampang' );
+update_user_meta( $ub, 'billing_postcode', '50450' );
+update_user_meta( $ua, 'billing_phone', '019-888 7777' );
+\WCPP\Commission\FraudCheck::remember_ip( $ub, '203.0.113.5' );
+
+$f_clean = t_order_lines( array( $p_plain => 100 ), array( 'cookie' => $bob->code, 'phone' => '017-111 2222', 'address' => '1 Jalan Lain', 'postcode' => '10000', 'ip' => '198.51.100.9' ) );
+t_eq( '', (string) t_row_for( $f_clean->get_id(), $bob->id )->flags, 'Unrelated customer is not flagged' );
+$f_phone = t_order_lines( array( $p_plain => 100 ), array( 'cookie' => $bob->code, 'phone' => '+60123456789' ) );
+t_eq( 'phone', (string) t_row_for( $f_phone->get_id(), $bob->id )->flags, 'Same phone in another format is flagged' );
+t_eq( 'phone', (string) t_row_for( $f_phone->get_id(), $alice->id )->flags, 'The upline\'s row on that order is flagged too' );
+$f_addr = t_order_lines( array( $p_plain => 100 ), array( 'cookie' => $bob->code, 'address' => '12 jalan ampang', 'postcode' => '50450' ) );
+t_eq( 'address', (string) t_row_for( $f_addr->get_id(), $bob->id )->flags, 'Same address (different punctuation) is flagged' );
+$f_ip = t_order_lines( array( $p_plain => 100 ), array( 'cookie' => $bob->code, 'ip' => '203.0.113.5' ) );
+t_eq( 'ip', (string) t_row_for( $f_ip->get_id(), $bob->id )->flags, 'Order from the partner\'s recent IP is flagged' );
+$f_up = t_order_lines( array( $p_plain => 100 ), array( 'cookie' => $bob->code, 'phone' => '0198887777' ) );
+t_eq( 'upline_phone', (string) t_row_for( $f_up->get_id(), $bob->id )->flags, 'Order with the upline\'s phone is flagged' );
+t_assert( false !== strpos( implode( ' ', wp_list_pluck( wc_get_order_notes( array( 'order_id' => $f_phone->get_id() ) ), 'content' ) ), 'flagged for review' ), 'Order note explains the flag' );
+$hashes = (array) get_user_meta( $ub, \WCPP\Commission\FraudCheck::META_IPS, true );
+t_assert( ! in_array( '203.0.113.5', $hashes, true ) && 64 === strlen( (string) $hashes[0] ), 'Partner IPs stored only as hashes' );
+t_eq( 4, $comms->search( array( 'flagged' => true, 'partner_id' => $bob->id, 'per_page' => 0 ) )['total'], 'Needs-review filter finds Bob\'s flagged rows' );
+
+$wpdb->query( $wpdb->prepare( 'UPDATE ' . Schema::table( 'commissions' ) . ' SET approve_after = %s WHERE order_id IN (%d,%d)', gmdate( 'Y-m-d H:i:s', time() - 60 ), $f_phone->get_id(), $f_clean->get_id() ) ); // phpcs:ignore
+( new Lifecycle() )->approve_due();
+t_eq( Commission::PENDING, t_row_for( $f_phone->get_id(), $bob->id )->status, 'Flagged commission is held after the hold period' );
+t_eq( Commission::APPROVED, t_row_for( $f_clean->get_id(), $bob->id )->status, 'Unflagged commission is approved as usual' );
+$comms->update( (int) t_row_for( $f_phone->get_id(), $bob->id )->id, array( 'flags' => null ) );
+( new Lifecycle() )->approve_due();
+t_eq( Commission::APPROVED, t_row_for( $f_phone->get_id(), $bob->id )->status, 'After review it is approved on the next run' );
+
+$settings               = Settings::all();
+$settings['fraud_hold'] = 'no';
+update_option( Settings::OPTION, $settings );
+$wpdb->query( $wpdb->prepare( 'UPDATE ' . Schema::table( 'commissions' ) . ' SET approve_after = %s WHERE order_id = %d', gmdate( 'Y-m-d H:i:s', time() - 60 ), $f_addr->get_id() ) ); // phpcs:ignore
+( new Lifecycle() )->approve_due();
+t_eq( Commission::APPROVED, t_row_for( $f_addr->get_id(), $bob->id )->status, 'With holding turned off, flagged commissions are approved (flag only shown)' );
+$settings['fraud_hold'] = 'yes';
+update_option( Settings::OPTION, $settings );
+$f_own = t_order_lines( array( $p_plain => 100 ), array( 'email' => 'wcpptest-bob@example.test', 'phone' => '0123456789' ) );
+t_eq( 'own_purchase', $f_own->get_meta( '_wcpp_method' ), 'Partner buying as a guest with their email is an own purchase' );
+t_eq( '', (string) t_row_for( $f_own->get_id(), $alice->id )->flags, 'Own purchases are not flagged' );
+
+foreach ( array( 'billing_phone', 'billing_address_1', 'billing_postcode', \WCPP\Commission\FraudCheck::META_IPS ) as $k ) {
+	delete_user_meta( $ub, $k );
+}
+delete_user_meta( $ua, 'billing_phone' );
+
+t_section( 'Share kit' );
+delete_option( \WCPP\Support\Materials::OPTION );
+$msgs = \WCPP\Support\Materials::messages_for( $repo->find( $bob->id ) );
+t_eq( 2, count( $msgs ), 'Default messages shown; coupon message hidden without a coupon' );
+t_assert( false !== strpos( $msgs[0]['text'], 'ref=' . $bob->code ) && false === strpos( $msgs[0]['text'], '{' ), 'Placeholders filled with Bob\'s link' );
+$bcoupon = new WC_Coupon();
+$bcoupon->set_code( 'wcpptest-bob5' );
+$bcoupon->set_discount_type( 'percent' );
+$bcoupon->set_amount( 5 );
+$bcoupon->update_meta_data( '_wcpp_partner_id', $bob->id );
+$bcoupon->save();
+$msgs = \WCPP\Support\Materials::messages_for( $repo->find( $bob->id ) );
+t_eq( 3, count( $msgs ), 'Coupon message appears once Bob has a coupon' );
+t_assert( false !== strpos( $msgs[2]['text'], 'WCPPTEST-BOB5' ), 'Coupon code filled in' );
+$bcoupon->delete( true );
+\WCPP\Support\Materials::save( array( array( 'title' => 'T', 'text' => 'Buy {code} <script>x</script>' ), array( 'title' => 'empty', 'text' => '  ' ) ), array( 999999 ) );
+$saved = \WCPP\Support\Materials::get();
+t_eq( 1, count( $saved['messages'] ), 'Empty messages dropped on save' );
+t_assert( false === strpos( $saved['messages'][0]['text'], '<script>' ), 'Message text sanitised' );
+t_eq( array(), $saved['banners'], 'Non-image attachment ids rejected' );
+$picker = \WCPP\Support\Materials::products_for( $repo->find( $bob->id ) );
+$own    = array_values( array_filter( $picker, static fn( $p ) => 'wcpptest own-rate' === $p['name'] ) );
+t_assert( $own && 10.0 === (float) $own[0]['rate'] && false !== strpos( $own[0]['url'], 'ref=' . $bob->code ), 'Product picker shows the product rate and a link with Bob\'s code' );
+delete_option( \WCPP\Support\Materials::OPTION );
 
 /* ------------------------------------------------------------------ summary */
 WP_CLI::log( '' );

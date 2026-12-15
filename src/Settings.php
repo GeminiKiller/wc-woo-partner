@@ -27,6 +27,7 @@ final class Settings {
 			'open_applications'        => 'yes',
 			'terms_page_id'            => '',
 			'payout_min'               => '50',
+			'fraud_hold'               => 'yes',
 			'delete_data_on_uninstall' => 'no',
 		);
 	}

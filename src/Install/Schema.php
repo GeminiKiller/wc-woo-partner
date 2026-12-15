@@ -85,6 +85,7 @@ final class Schema {
   approve_after datetime NULL,
   payout_id bigint(20) unsigned NULL,
   note varchar(255) NULL,
+  flags varchar(255) NULL,
   created_at datetime NOT NULL,
   updated_at datetime NOT NULL,
   PRIMARY KEY  (id),

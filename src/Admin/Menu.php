@@ -49,6 +49,19 @@ final class Menu {
 		wp_enqueue_script( 'wcpp-admin', WCPP_URL . 'assets/js/admin.js', array(), WCPP_VERSION, true );
 		wp_enqueue_script( 'wc-enhanced-select' );
 		wp_enqueue_style( 'woocommerce_admin_styles' );
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		if ( isset( $_GET['tab'] ) && 'materials' === $_GET['tab'] ) {
+			wp_enqueue_media();
+			wp_localize_script(
+				'wcpp-admin',
+				'wcppAdmin',
+				array(
+					'mediaTitle'  => __( 'Choose banners', 'wc-partner-program' ),
+					'mediaButton' => __( 'Add to share kit', 'wc-partner-program' ),
+					'remove'      => __( 'Remove', 'wc-partner-program' ),
+				)
+			);
+		}
 	}
 
 	public function notices(): void {
@@ -64,6 +77,17 @@ final class Menu {
 		}
 		if ( 'yes' !== get_option( 'woocommerce_enable_myaccount_registration' ) ) {
 			echo '<div class="notice notice-warning"><p>' . wp_kses_post( sprintf( /* translators: %s: settings URL */ __( '<strong>Partner Program:</strong> invite links need customers to be able to register on the My account page. Go to <a href="%s">WooCommerce → Settings → Accounts &amp; Privacy</a>, and under <em>Account creation → Allow customers to create an account</em> tick <strong>On "My account" page</strong>, then click Save changes.', 'wc-partner-program' ), esc_url( admin_url( 'admin.php?page=wc-settings&tab=account' ) ) ) ) . '</p></div>';
+		}
+		$flagged = ( new CommissionRepository() )->count_flagged();
+		if ( $flagged ) {
+			echo '<div class="notice notice-warning"><p>' . wp_kses_post(
+				sprintf(
+					/* translators: 1: count, 2: URL */
+					_n( '<strong>Partner Program:</strong> %1$d commission looks like a possible self-referral and is waiting for your review. <a href="%2$s">Review it</a>.', '<strong>Partner Program:</strong> %1$d commissions look like possible self-referrals and are waiting for your review. <a href="%2$s">Review them</a>.', $flagged, 'wc-partner-program' ),
+					$flagged,
+					esc_url( self::url( array( 'tab' => 'commissions', 'flagged' => 1 ) ) )
+				)
+			) . '</p></div>';
 		}
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$msg = isset( $_GET['wcpp_msg'] ) ? sanitize_text_field( wp_unslash( $_GET['wcpp_msg'] ) ) : '';
@@ -91,6 +115,7 @@ final class Menu {
 			'partners'    => __( 'Partners', 'wc-partner-program' ),
 			'commissions' => __( 'Commissions', 'wc-partner-program' ),
 			'payouts'     => __( 'Payouts', 'wc-partner-program' ),
+			'materials'   => __( 'Share kit', 'wc-partner-program' ),
 		);
 		if ( ! isset( $tabs[ $tab ] ) ) {
 			$tab = 'overview';
@@ -114,6 +139,9 @@ final class Menu {
 				break;
 			case 'payouts':
 				$this->payouts();
+				break;
+			case 'materials':
+				$this->materials();
 				break;
 			default:
 				$this->overview();
@@ -180,6 +208,7 @@ final class Menu {
 					<li><a href="<?php echo esc_url( self::url( array( 'tab' => 'partners', 'status' => 'active' ) ) ); ?>"><?php echo esc_html( number_format_i18n( $statuses['active'] ) ); ?></a> <?php esc_html_e( 'active partners', 'wc-partner-program' ); ?></li>
 					<li><a href="<?php echo esc_url( self::url( array( 'tab' => 'partners', 'status' => 'pending' ) ) ); ?>"><?php echo esc_html( number_format_i18n( $statuses['pending'] ) ); ?></a> <?php esc_html_e( 'applications to review', 'wc-partner-program' ); ?></li>
 					<li><a href="<?php echo esc_url( self::url( array( 'tab' => 'payouts' ) ) ); ?>"><?php echo wp_kses_post( wc_price( $due ) ); ?></a> <?php esc_html_e( 'approved and waiting for payout', 'wc-partner-program' ); ?></li>
+					<li><a href="<?php echo esc_url( self::url( array( 'tab' => 'commissions', 'flagged' => 1 ) ) ); ?>"><?php echo esc_html( number_format_i18n( ( new CommissionRepository() )->count_flagged() ) ); ?></a> <?php esc_html_e( 'commissions flagged for review', 'wc-partner-program' ); ?></li>
 				</ul>
 			</div>
 		</div>
@@ -267,7 +296,7 @@ final class Menu {
 		$table->search_box( __( 'Search partners', 'wc-partner-program' ), 'wcpp-partner' );
 		echo '</form>';
 		echo '<form method="post">';
-		wp_nonce_field( 'wcpp_bulk_partners' );
+		wp_nonce_field( 'wcpp_bulk_partners', '_wcpp_bulk_nonce' );
 		echo '<input type="hidden" name="wcpp_bulk" value="partners" />';
 		$table->display();
 		echo '</form>';
@@ -384,7 +413,7 @@ final class Menu {
 						<tr>
 							<th><label for="wcpp_rate_direct"><?php esc_html_e( 'Direct rate (%)', 'wc-partner-program' ); ?></label></th>
 							<td><input type="number" step="0.01" min="0" max="100" id="wcpp_rate_direct" name="rate_direct" value="<?php echo esc_attr( null === $partner->rate_direct ? '' : (string) (float) $partner->rate_direct ); ?>" placeholder="<?php echo esc_attr( (string) Settings::float( 'rate_direct' ) ); ?>" class="small-text" />
-							<span class="description"><?php esc_html_e( 'On sales this partner refers. Leave empty to use the store default.', 'wc-partner-program' ); ?></span></td>
+							<span class="description"><?php esc_html_e( 'On sales this partner refers. Leave empty to use the store default. Products or categories with their own rate use that rate instead.', 'wc-partner-program' ); ?></span></td>
 						</tr>
 						<tr>
 							<th><label for="wcpp_rate_override"><?php esc_html_e( 'Team rate (%)', 'wc-partner-program' ); ?></label></th>
@@ -500,7 +529,7 @@ final class Menu {
 			<?php $table->filters(); ?>
 		</form>
 		<form method="post">
-			<?php wp_nonce_field( 'wcpp_bulk_commissions' ); ?>
+			<?php wp_nonce_field( 'wcpp_bulk_commissions', '_wcpp_bulk_nonce' ); ?>
 			<input type="hidden" name="wcpp_bulk" value="commissions" />
 			<?php $table->display(); ?>
 		</form>
@@ -527,6 +556,50 @@ final class Menu {
 				</form>
 			</div>
 		</div>
+		<?php
+	}
+
+	/* -------------------------------------------------------------- Share kit */
+
+	private function materials(): void {
+		$m = \WCPP\Support\Materials::get();
+		?>
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="wcpp-materials-form">
+			<input type="hidden" name="action" value="wcpp_materials_save" />
+			<?php wp_nonce_field( 'wcpp_materials_save' ); ?>
+			<div class="wcpp-card">
+				<h2><?php esc_html_e( 'Ready-made messages', 'wc-partner-program' ); ?></h2>
+				<p class="description">
+					<?php esc_html_e( 'Partners see these on My account → Partner Program → Share kit, with their own details filled in, and can copy them or send them to WhatsApp or Telegram in one tap.', 'wc-partner-program' ); ?><br>
+					<?php echo wp_kses_post( __( 'Placeholders: <code>{link}</code> their referral link, <code>{code}</code> their partner code, <code>{coupon}</code> their coupon (messages using it are hidden from partners without a coupon), <code>{name}</code> their name, <code>{store}</code> your store name.', 'wc-partner-program' ) ); ?>
+				</p>
+				<div id="wcpp-messages">
+					<?php foreach ( array_merge( $m['messages'], array( array( 'title' => '', 'text' => '' ) ) ) as $i => $msg ) : ?>
+						<div class="wcpp-msg-row">
+							<input type="text" name="messages[<?php echo (int) $i; ?>][title]" value="<?php echo esc_attr( $msg['title'] ); ?>" placeholder="<?php esc_attr_e( 'Title, e.g. WhatsApp (English)', 'wc-partner-program' ); ?>" />
+							<textarea name="messages[<?php echo (int) $i; ?>][text]" rows="3" placeholder="<?php esc_attr_e( 'Message text with {link}', 'wc-partner-program' ); ?>"><?php echo esc_textarea( $msg['text'] ); ?></textarea>
+						</div>
+					<?php endforeach; ?>
+				</div>
+				<p><button type="button" class="button" id="wcpp-add-message"><?php esc_html_e( 'Add another message', 'wc-partner-program' ); ?></button>
+				<span class="description"><?php esc_html_e( 'To delete a message, empty its text.', 'wc-partner-program' ); ?></span></p>
+			</div>
+			<div class="wcpp-card">
+				<h2><?php esc_html_e( 'Banners', 'wc-partner-program' ); ?></h2>
+				<p class="description"><?php esc_html_e( 'Images partners can download for social media, or put on their website with their link. Square (1080 × 1080) works well for Instagram and Facebook; 1080 × 1920 for stories and WhatsApp status.', 'wc-partner-program' ); ?></p>
+				<input type="hidden" name="banners" id="wcpp-banner-ids" value="<?php echo esc_attr( implode( ',', $m['banners'] ) ); ?>" />
+				<div class="wcpp-banners" id="wcpp-banner-list">
+					<?php foreach ( $m['banners'] as $id ) : ?>
+						<?php $src = wp_get_attachment_image_src( $id, 'medium' ); ?>
+						<?php if ( $src ) : ?>
+							<div class="wcpp-banner" data-id="<?php echo (int) $id; ?>"><img src="<?php echo esc_url( $src[0] ); ?>" alt="" /><button type="button" class="wcpp-banner-remove" aria-label="<?php esc_attr_e( 'Remove', 'wc-partner-program' ); ?>">×</button></div>
+						<?php endif; ?>
+					<?php endforeach; ?>
+				</div>
+				<p><button type="button" class="button" id="wcpp-add-banners"><?php esc_html_e( 'Add banners', 'wc-partner-program' ); ?></button></p>
+			</div>
+			<?php submit_button( __( 'Save share kit', 'wc-partner-program' ) ); ?>
+		</form>
 		<?php
 	}
 
