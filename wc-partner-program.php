@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Partner Program for WooCommerce
  * Description:       Partner (affiliate) program with 1-level downlines, commissions, payouts and reporting.
- * Version:           0.2.0
+ * Version:           0.2.1
  * Requires at least: 6.5
  * Requires PHP:      8.1
  * Requires Plugins:  woocommerce
@@ -15,7 +15,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'WCPP_VERSION', '0.2.0' );
+define( 'WCPP_VERSION', '0.2.1' );
 define( 'WCPP_DB_VERSION', '2' );
 define( 'WCPP_FILE', __FILE__ );
 define( 'WCPP_DIR', plugin_dir_path( __FILE__ ) );

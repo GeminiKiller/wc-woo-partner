@@ -63,7 +63,7 @@ final class Menu {
 			echo '<div class="notice notice-warning"><p>' . wp_kses_post( __( '<strong>Partner Program:</strong> add <code>define( \'WCPP_ENCRYPTION_KEY\', \'a-long-random-string\' );</code> to <code>wp-config.php</code> to encrypt bank and IC details with a dedicated key. Set it <em>before</em> partners enter bank details, and never change it afterwards.', 'wc-partner-program' ) ) . '</p></div>';
 		}
 		if ( 'yes' !== get_option( 'woocommerce_enable_myaccount_registration' ) ) {
-			echo '<div class="notice notice-warning"><p>' . wp_kses_post( sprintf( /* translators: %s: settings URL */ __( '<strong>Partner Program:</strong> invite links need account registration on the My Account page. <a href="%s">Enable it in WooCommerce → Settings → Accounts &amp; Privacy</a>.', 'wc-partner-program' ), esc_url( admin_url( 'admin.php?page=wc-settings&tab=account' ) ) ) ) . '</p></div>';
+			echo '<div class="notice notice-warning"><p>' . wp_kses_post( sprintf( /* translators: %s: settings URL */ __( '<strong>Partner Program:</strong> invite links need customers to be able to register on the My account page. Go to <a href="%s">WooCommerce → Settings → Accounts &amp; Privacy</a>, and under <em>Account creation → Allow customers to create an account</em> tick <strong>On "My account" page</strong>, then click Save changes.', 'wc-partner-program' ), esc_url( admin_url( 'admin.php?page=wc-settings&tab=account' ) ) ) ) . '</p></div>';
 		}
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$msg = isset( $_GET['wcpp_msg'] ) ? sanitize_text_field( wp_unslash( $_GET['wcpp_msg'] ) ) : '';

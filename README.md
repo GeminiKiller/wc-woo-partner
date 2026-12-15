@@ -54,7 +54,7 @@ Built for a single Malaysian store: MYR payouts, Malaysian banks, PDPA consent, 
    ```php
    define( 'WCPP_ENCRYPTION_KEY', 'a-long-random-string' );
    ```
-3. Turn on **WooCommerce → Settings → Accounts & Privacy → "Allow customers to create an account on the My account page"**. Invite links need it.
+3. In **WooCommerce → Settings → Accounts & Privacy → Account creation**, tick **On "My account" page** and save. Invite links need it.
 4. Check the defaults in **WooCommerce → Settings → Partners** and pick your Partner Terms page.
 5. If you use permalinks other than "Post name", visit Settings → Permalinks once.
 
