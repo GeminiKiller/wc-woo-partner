@@ -92,3 +92,7 @@ Actions:
 - `wcpp_referral_click`
 
 Themes can override templates in `yourtheme/wc-partner-program/`.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
